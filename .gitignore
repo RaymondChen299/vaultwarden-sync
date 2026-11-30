@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+secrets/
+data/
+backups/
+*.db
+*.sqlite
+*.sqlite3
+*.log
+__pycache__/
+*.py[cod]
+.DS_Store
