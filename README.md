@@ -46,22 +46,24 @@ Keep real credentials out of `.env.example`, Git, Docker build arguments, image 
 
 Before using the worker, make an independent backup of both account data and preserve the local Vaultwarden database. The cloud-first bootstrap is not reversible by this tool.
 
-If initializing a new sync-state directory, preview the one-time cloud-first plan:
+If initializing a new sync-state directory, first stop the worker to avoid a race with its automatic startup/poll cycle. Run the preview as a one-off container with the same Compose environment and mounts:
 
 ```sh
-docker compose exec vaultwarden-sync python /app/sync.py bootstrap --dry-run
+docker compose stop vaultwarden-sync
+docker compose run --rm --no-deps vaultwarden-sync python /app/sync.py bootstrap --dry-run
 ```
 
 Review the counts. If the plan is correct, run it once:
 
 ```sh
-docker compose exec vaultwarden-sync python /app/sync.py bootstrap
+docker compose run --rm --no-deps vaultwarden-sync python /app/sync.py bootstrap
+docker compose up -d vaultwarden-sync
 ```
 
-After the baseline exists, the worker runs automatically. For a read-only preview of a normal reconciliation:
+After the baseline exists, the worker runs automatically. For a read-only preview of a normal reconciliation, use a one-off container. A concurrent sync may be skipped by the worker lock:
 
 ```sh
-docker compose exec vaultwarden-sync python /app/sync.py once --dry-run
+docker compose run --rm --no-deps vaultwarden-sync python /app/sync.py once --dry-run
 ```
 
 Useful checks that do not print environment variables:
@@ -72,11 +74,13 @@ docker compose logs --since=30m vaultwarden-sync
 docker compose exec vaultwarden-sync python /app/sync_worker.py --health
 ```
 
-If local records have been restored from a backup or IDs changed and the state baseline must be recalculated, the `rebase` command only refreshes known comparison signatures; it does not copy item content. Preview it before applying:
+If local records have been restored from a backup or IDs changed and the state baseline must be recalculated, stop the worker first. The `rebase` command only refreshes known comparison signatures; it does not copy item content. Preview it before applying, then start the worker again:
 
 ```sh
-docker compose exec vaultwarden-sync python /app/sync.py rebase --dry-run
-docker compose exec vaultwarden-sync python /app/sync.py rebase
+docker compose stop vaultwarden-sync
+docker compose run --rm --no-deps vaultwarden-sync python /app/sync.py rebase --dry-run
+docker compose run --rm --no-deps vaultwarden-sync python /app/sync.py rebase
+docker compose up -d vaultwarden-sync
 ```
 
 Do not delete `/app/backups/sync-state` during a routine image update. Losing it discards the change baseline and may require a new bootstrap.
