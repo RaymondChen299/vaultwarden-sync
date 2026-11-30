@@ -1,19 +1,100 @@
 # Vaultwarden Sync Worker
 
-This image contains the custom Bitwarden-compatible sync worker and its command-line sync program. The worker watches the local Vaultwarden database metadata, syncs changes including the trash, and retains the existing periodic reconciliation behavior.
+A private, self-hosted worker that uses the Bitwarden CLI to synchronize a cloud Bitwarden account and a local Vaultwarden account. It includes a local change watcher, periodic reconciliation, conflict tracking, folder mapping, and synchronization of the Trash.
 
-## Build and publish
+This image contains application code only. It does not include a database, backup, account credential, or personal deployment configuration.
 
-Add a repository variable named `DOCKERHUB_USERNAME` and a repository secret named `DOCKERHUB_TOKEN`. Push to `main` to publish `DOCKERHUB_USERNAME/vaultwarden-sync:latest`. Pull requests build without publishing.
+## Synchronization behavior
 
-The workflow builds the image on GitHub-hosted runners. It does not copy Vaultwarden databases, backups, or credentials into the build context.
+- On worker startup, the worker fingerprints local cipher metadata using a read-only SQLite connection, then performs a startup reconciliation.
+- It watches the Vaultwarden database directory for changes. After a three-second debounce, it compares the cipher metadata fingerprint and starts a sync when it changed. The fingerprint includes cipher UUID, `updated_at`, and `deleted_at`; it does not read cipher contents from SQLite.
+- It also reconciles both accounts every four hours, so cloud-side changes are found even when no local database event occurs.
+- The CLI retrieves active items and Trash items from both accounts. Newly changed records are synchronized both ways; if both copies changed since the recorded baseline, the local copy wins. The worker may create, edit, restore, or soft-delete items to bring the other account into agreement. Trash state is synchronized as part of the record state.
+- The first cloud-first bootstrap is a special operation: it treats cloud data as authoritative for unambiguous matches and can overwrite/soft-delete local-only records. Back up both accounts before bootstrap and preview the plan first. Do not repeat bootstrap as a routine sync.
+- A persistent state file tracks account record IDs, trash/active status, and keyed content fingerprints. It does not store the item payloads. A local random HMAC key is generated in the persistent sync-state directory.
 
-## Runtime configuration
+## Requirements
 
-Copy `.env.example` to the NAS runtime environment file and fill the cloud and local Bitwarden CLI credentials there. Keep the populated file outside Git. The values are read only when the container runs and are not baked into the image.
+- Docker Engine and Docker Compose v2.
+- Reachability from the worker to both the Bitwarden cloud server and the Vaultwarden server.
+- A dedicated Bitwarden CLI API key/client ID and client secret for each account, plus each account's master password. The accounts must permit the operations listed in [ACCESS.md](ACCESS.md).
+- A read-only mount of the local Vaultwarden database directory at `/vaultwarden-data` for change detection.
+- A read-write persistent mount at `/app/backups/sync-state` for the lock, baseline, health status, and HMAC key. Preserve this data across container replacement.
 
-Continue to mount the Vaultwarden database directory read-only for fingerprinting and the existing backup/sync-state directory read-write. Do not bind-mount `sync.py` or `sync_worker.py`; both are included in the image. Preserve the service health check and its dependency on the Vaultwarden service being healthy.
+Use the repository's Compose service as the deployment reference. It should depend on Vaultwarden being healthy, preserve the worker health check, and mount only the data directories described above. Do not bind-mount the Python source over `/app`.
 
-## Data protection
+## Runtime environment variables
 
-The image contains application code only. `.gitignore` and `.dockerignore` exclude environment files, secrets, databases, backups, logs, caches, and local state. The Dockerfile pins the existing base image by digest and installs the Bitwarden CLI at the version used by the current deployment.
+Copy `.env.example` to the deployment's `.env` file, fill it in, and restrict its permissions (for example, `chmod 600 .env`). All credentials are runtime-only and are not Docker build arguments. Docker administrators can still inspect container environment variables, so protect the NAS Docker control plane and the `.env` file.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `CLOUD_CLIENT_ID` | Yes, secret | Bitwarden CLI API client ID for the source/cloud account. |
+| `CLOUD_CLIENT_SECRET` | Yes, secret | API client secret for the source/cloud account. |
+| `CLOUD_PASSWORD` | Yes, secret | Master password used by the CLI to unlock the source/cloud account. Treat as full vault access. |
+| `CLOUD_SERVER` | Yes | Bitwarden server URL for the source account, such as the official cloud endpoint. This determines which server receives the cloud credentials. |
+| `CLOUD_ACCOUNT` | Yes | Account email/username used by the CLI to log in to the source/cloud account. |
+| `LOCAL_CLIENT_ID` | Yes, secret | Bitwarden CLI API client ID for the destination/local Vaultwarden account. |
+| `LOCAL_CLIENT_SECRET` | Yes, secret | API client secret for the destination/local account. |
+| `LOCAL_PASSWORD` | Yes, secret | Master password used to unlock the destination/local account. Treat as full vault access. |
+| `LOCAL_SERVER` | Yes | URL of the local Vaultwarden server. Use the address reachable from the container, not necessarily the browser-facing URL. |
+| `LOCAL_ACCOUNT` | Yes | Account email/username used by the CLI to log in to the local Vaultwarden account. |
+
+Keep real credentials out of `.env.example`, Git, Docker build arguments, image labels, logs, and shell command lines. Rotate both accounts' API credentials and passwords if they are exposed.
+
+## Initial setup and operations
+
+Before using the worker, make an independent backup of both account data and preserve the local Vaultwarden database. The cloud-first bootstrap is not reversible by this tool.
+
+If initializing a new sync-state directory, preview the one-time cloud-first plan:
+
+```sh
+docker compose exec vaultwarden-sync python /app/sync.py bootstrap --dry-run
+```
+
+Review the counts. If the plan is correct, run it once:
+
+```sh
+docker compose exec vaultwarden-sync python /app/sync.py bootstrap
+```
+
+After the baseline exists, the worker runs automatically. For a read-only preview of a normal reconciliation:
+
+```sh
+docker compose exec vaultwarden-sync python /app/sync.py once --dry-run
+```
+
+Useful checks that do not print environment variables:
+
+```sh
+docker compose ps
+docker compose logs --since=30m vaultwarden-sync
+docker compose exec vaultwarden-sync python /app/sync_worker.py --health
+```
+
+If local records have been restored from a backup or IDs changed and the state baseline must be recalculated, the `rebase` command only refreshes known comparison signatures; it does not copy item content. Preview it before applying:
+
+```sh
+docker compose exec vaultwarden-sync python /app/sync.py rebase --dry-run
+docker compose exec vaultwarden-sync python /app/sync.py rebase
+```
+
+Do not delete `/app/backups/sync-state` during a routine image update. Losing it discards the change baseline and may require a new bootstrap.
+
+## Build, publish, and Docker Hub Overview
+
+GitHub Actions builds on pull requests without publishing. A push to `main` or a version tag publishes `qqpp4130/vaultwarden-sync:latest` and a commit-SHA tag, then synchronizes this README to the Docker Hub Overview.
+
+Set `DOCKERHUB_USERNAME` as a GitHub repository variable or secret and `DOCKERHUB_TOKEN` as a repository secret. The Docker Hub personal access token needs permission to push the image and update the repository overview. Application credentials are never used in the build or publish workflow.
+
+## Security and limitations
+
+- The two Bitwarden-compatible API credentials and master passwords grant broad access to both vaults. See [ACCESS.md](ACCESS.md) for the exact access boundary and data flow.
+- The local Vaultwarden database mount is read-only. It is used only to detect cipher metadata changes; actual synchronization reads and writes vault items through the Bitwarden CLI APIs.
+- Vault item contents pass through the CLI process and the worker's memory while syncing. Protect the NAS, Docker socket, container logs, environment file, and persistent sync-state directory as sensitive systems.
+- The worker does not perform a cryptographic comparison of server-side encrypted blobs. It uses the Bitwarden CLI's decrypted item representations to compute keyed fingerprints and compare changes.
+- Keep independent encrypted backups. This synchronization tool is not a backup system and does not guarantee recovery from account deletion, provider failure, software defects, or incorrect configuration.
+
+## AI assistance and disclaimer
+
+This is a personal project developed with assistance from OpenAI Codex, an AI coding assistant. AI-generated or AI-edited code and documentation can contain errors. The maintainer is responsible for review, testing, deployment decisions, and incident response. This project is not an official Bitwarden or Vaultwarden product and is not endorsed by Bitwarden, Vaultwarden, or OpenAI. It is provided as-is, without warranty. Test with non-critical data first and keep independent backups.
