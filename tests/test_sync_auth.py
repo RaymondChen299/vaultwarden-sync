@@ -48,6 +48,16 @@ def fake_bw_call(args, env, stdin=None, check=True):
             json.dump(state, target)
         os.chmod(state_path, 0o600)
 
+    def record_secret_exposure():
+        state.setdefault("master_password_commands", [])
+        if "BW_PASSWORD" in env:
+            state["master_password_commands"].append(command)
+        state.setdefault("other_account_secret_commands", [])
+        other_prefix = "LOCAL_" if profile.endswith("/cloud") else "CLOUD_"
+        if any(key.startswith(other_prefix) and ("PASSWORD" in key or "CLIENT_SECRET" in key) for key in env):
+            state["other_account_secret_commands"].append(command)
+
+    record_secret_exposure()
     if command == "status":
         result = dict(state)
         result["status"] = "unlocked" if env.get("BW_SESSION") else state["status"]
@@ -108,6 +118,8 @@ class PersistentProfileTests(unittest.TestCase):
         self.assertEqual(state["unlock_calls"], 2)
         self.assertEqual(state["sync_calls"], 2)
         self.assertEqual(state["lock_calls"], 2)
+        self.assertEqual(state["master_password_commands"], ["unlock", "unlock"])
+        self.assertEqual(state["other_account_secret_commands"], [])
         self.assertTrue(state["unlock_received_master_password"])
         self.assertFalse(state["sync_received_master_password"])
         self.assertNotEqual(first_session, "")
