@@ -13,7 +13,7 @@ import time
 
 DB_DIR = "/vaultwarden-data"
 DB_PATH = DB_DIR + "/db.sqlite3"
-STATE_DIR = "/app/backups/sync-state"
+STATE_DIR = os.environ.get("VAULTWARDEN_SYNC_STATE_DIR", "/app/backups/sync-state")
 HEALTH_PATH = STATE_DIR + "/worker-health.json"
 FINGERPRINT_PATH = STATE_DIR + "/local-cipher-fingerprint"
 POLL_SECONDS = 4 * 60 * 60
