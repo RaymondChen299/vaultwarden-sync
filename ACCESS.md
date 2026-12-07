@@ -4,12 +4,14 @@ This document describes the access required by `vaultwarden-sync`, the actions i
 
 ## Accounts and credentials
 
-The worker logs in to two Bitwarden-compatible servers:
+The worker maintains two independent persistent Bitwarden CLI profiles below `/app/backups/sync-state/cli-profiles/cloud` and `/app/backups/sync-state/cli-profiles/local`.
 
 1. `CLOUD_*` credentials identify the cloud source account.
 2. `LOCAL_*` credentials identify the local Vaultwarden account.
 
-For each account it requires the CLI API client ID, API client secret, account email/username, and master password. The master password unlocks the account's encrypted vault through the Bitwarden CLI. The CLI session token is kept in the child process environment while a sync is running and is not intentionally written to the persistent state directory.
+For each account it requires the CLI API client ID, API client secret, account email/username, and master password. The CLI profile persists across worker processes so the device identity and logged-in account state are reused. The worker checks `bw status` and only calls `bw login --apikey` when the saved profile is unauthenticated. It verifies the configured server and account identity before using an existing profile.
+
+The master password is still used by `bw unlock` at the beginning of each reconciliation. The resulting `BW_SESSION` decryption key is held only in the sync process environment and is explicitly invalidated with `bw lock` at the end. It is not stored in the persistent profile or sync state. The worker never calls `bw logout` as part of normal operation.
 
 These are broad account credentials, not narrowly scoped item-level grants. Assume that anyone who can read the worker's environment, inspect its processes, control its container, or read its host `.env` file can gain access to both vaults. Use dedicated accounts only if they have the necessary collections/items, protect the Docker socket and NAS administrator account, restrict `.env` to the deployment administrator, and rotate credentials after any suspected exposure.
 
@@ -32,7 +34,7 @@ The worker does not call a Bitwarden/Vaultwarden administrative API, alter serve
 - Vault item contents are returned by the CLI and exist transiently in process memory and CLI subprocess output while the sync runs. The worker does not intentionally log item contents.
 - The persistent `state.json` stores source/destination record IDs, active/Trash/missing states, and keyed HMAC fingerprints used to detect changes. It stores no item payload. The random HMAC key is stored beside this state and must be protected with it.
 - A lock file prevents concurrent sync runs. Health and fingerprint files contain operational status and local database metadata fingerprints.
-- The CLI uses separate temporary profile directories under `/tmp`; the worker removes them when the sync process exits. This is best-effort cleanup, not a guaranteed secure erase of storage media.
+- The CLI profiles are persisted under the existing `sync-state` directory and restricted to mode `0700`. They contain authentication/device state and must be treated as sensitive. The decrypted `BW_SESSION` is process-local and locked at the end of each run. Removing a profile or revoking/rotating its API key can require a fresh login and new-device notification.
 - No cloud vault database or credential is included in the Docker image. The image build only packages the worker source and pinned runtime dependencies.
 
 ## Network access
