@@ -79,8 +79,15 @@ def fake_bw_call(args, env, stdin=None, check=True):
 
 
 class PersistentProfileTests(unittest.TestCase):
+    def setUp(self):
+        self.state_dir = tempfile.TemporaryDirectory()
+        self.state_dir_patcher = patch.object(sync, "D", self.state_dir.name)
+        self.state_dir_patcher.start()
+        self.addCleanup(self.state_dir_patcher.stop)
+        self.addCleanup(self.state_dir.cleanup)
+
     def test_login_device_profile_is_reused_but_unlock_is_per_run(self):
-        profile = os.path.join(_TEST_STATE.name, "cli-profiles", "cloud")
+        profile = os.path.join(self.state_dir.name, "cli-profiles", "cloud")
         with patch.object(sync, "call", side_effect=fake_bw_call):
             first_run = sync.Side("cloud", "SOURCE")
             first_run.login()
@@ -104,7 +111,7 @@ class PersistentProfileTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(profile).st_mode), 0o700)
 
     def test_profile_identity_mismatch_fails_closed(self):
-        profile = os.path.join(_TEST_STATE.name, "cli-profiles", "cloud")
+        profile = os.path.join(self.state_dir.name, "cli-profiles", "cloud")
         with patch.object(sync, "call", side_effect=fake_bw_call):
             first_run = sync.Side("cloud", "SOURCE")
             first_run.login()
