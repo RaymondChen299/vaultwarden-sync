@@ -8,13 +8,15 @@ This project was developed after evaluating [Reaper0x1/bitwarden-portal](https:/
 
 **This repository does not copy or adapt the bitwarden-portal shell script.** Its synchronization engine is a separate implementation in Python. It uses the CLI's list/create/edit/restore/delete operations to reconcile records between accounts, tracks changes with keyed fingerprints, and watches local Vaultwarden cipher metadata. It does not reproduce bitwarden-portal's encrypted JSON export, destination purge, and bulk import workflow.
 
-The Dockerfile currently uses the upstream `reaper0x1/bitwarden-portal` image as its base image (pinned by digest), then installs a pinned Bitwarden CLI version and copies this project's own Python worker. This is a build/runtime dependency, not an incorporation of the upstream repository's shell source. The upstream repository does not expose a LICENSE file on its default branch as inspected on 2026-12-07; this project does not assume or claim a license to copy its source code.
+The implementation was informed by the general use case and workflow described by bitwarden-portal, and by its use of the Bitwarden CLI to authenticate to Bitwarden-compatible servers. This is architectural and product-level inspiration only: **no source code from bitwarden-portal has been copied, translated, or adapted into this repository**. The upstream script exports an encrypted JSON backup, clears the destination vault, and imports the backup; this project instead reconciles individual records through the CLI's list/create/edit/restore/delete commands, keeps a persistent keyed change baseline, and watches local cipher metadata. The upstream repository's default branch has no LICENSE file in its repository tree (checked 2026-12-07), so this project does not assume permission to copy or redistribute its source.
 
-For transparency, users should review the upstream project's license and image terms independently before redistributing or modifying components from that image. The application code in this repository is licensed separately under the license in [LICENSE](LICENSE).
+An earlier version of this project's Dockerfile used `reaper0x1/bitwarden-portal` as a base image. That dependency has been removed. The current Dockerfile starts from the official Node Alpine image and installs the required runtime dependencies directly; it does not inherit the bitwarden-portal image or package its shell script.
+
+The separately installed `@bitwarden/cli` dependency is distributed under Bitwarden's GPL v3 license. It is invoked as a separate command-line process and is not relicensed under this repository's MIT license. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the accompanying [GPL-3.0 license text](LICENSES/GPL-3.0.txt).
 
 ## License
 
-The original project code in this repository is licensed under the MIT License. See [LICENSE](LICENSE). Third-party components and base images remain subject to their respective licenses and notices.
+Original application code and documentation in this repository are licensed under the MIT License; see [LICENSE](LICENSE). This license does not replace or supersede the licenses of dependencies, base-image components, or other third-party software. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Synchronization behavior
 
