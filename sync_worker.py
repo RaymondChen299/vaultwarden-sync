@@ -75,15 +75,43 @@ def run_sync(reason):
     return code == 0
 
 def run_coalesced(reason, baseline):
+    """Run one reconciliation and at most one bounded follow-up.
+
+    The local Vaultwarden API writes performed by a successful sync also
+    produce SQLite/inotify events. A single follow-up absorbs those writes
+    (and any concurrent user edits); the updated fingerprint is then saved
+    as the new watcher baseline. Queued self-generated events therefore
+    compare equal and are ignored instead of recursively launching syncs.
+    """
     if not run_sync(reason):
         return False, baseline
     current = read_fingerprint()
     if current != baseline:
-        print("Vaultwarden DB changed during sync; coalescing one follow-up.", flush=True)
-        if not run_sync("coalesced follow-up"):
+        print(
+            "Local Vaultwarden DB changed during reconciliation; running one "
+            "bounded follow-up (no recursive trigger).",
+            flush=True,
+        )
+        if not run_sync("single coalesced follow-up"):
             return False, baseline
         current = read_fingerprint()
     return True, current
+
+
+def rebaseline_after_failure(baseline):
+    """Back off after a failed run without repeatedly reacting to its own writes."""
+    try:
+        current = read_fingerprint()
+        save_fingerprint(current)
+        print(
+            "Sync failed; watcher baseline advanced to current local metadata. "
+            "A controlled retry is scheduled in 5 minutes.",
+            flush=True,
+        )
+        return current
+    except Exception as exc:
+        print("Could not refresh watcher baseline after failure: " + str(exc), flush=True)
+        return baseline
 
 def stop_handler(signum, frame):
     global STOP
@@ -153,6 +181,7 @@ def main():
         save_fingerprint(baseline)
         retry_at = 0
     else:
+        baseline = rebaseline_after_failure(baseline)
         retry_at = time.monotonic() + 300
     next_poll = time.monotonic() + POLL_SECONDS
     event_at = None
@@ -181,7 +210,9 @@ def main():
             next_poll = now + POLL_SECONDS
         elif event_due:
             event_at = None
-            if read_fingerprint() != baseline:
+            # During retry backoff, leave new local edits for the scheduled
+            # retry instead of allowing a failing run to create an event storm.
+            if retry_at == 0 and read_fingerprint() != baseline:
                 reason = "local cipher change"
         elif retry_due:
             reason = "retry after previous sync failure"
@@ -193,6 +224,7 @@ def main():
                 save_fingerprint(baseline)
                 retry_at = 0
             else:
+                baseline = rebaseline_after_failure(baseline)
                 retry_at = time.monotonic() + 300
             last_heartbeat = time.monotonic()
             heartbeat("running")
