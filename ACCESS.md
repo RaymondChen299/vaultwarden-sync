@@ -13,6 +13,8 @@ For each account it requires the CLI API client ID, API client secret, account e
 
 The master password is still used by `bw unlock` at the beginning of each reconciliation. The resulting `BW_SESSION` decryption key is held only in the sync process environment and is explicitly invalidated with `bw lock` at the end. It is not stored in the persistent profile or sync state. The worker never calls `bw logout` as part of normal operation.
 
+The server's API-key access-token lifetime is separate from this per-run unlock key. Current upstream Vaultwarden uses a default two-hour user access-token validity and returns no refresh token for the personal API-key grant; its source notes that the CLI repeats the client-credentials login flow when that token expires. A deployed Vaultwarden version or fork may differ. Bitwarden Cloud's public CLI documentation does not promise one fixed absolute lifetime for the persistent API-key profile. Rotating a personal API key invalidates active sessions.
+
 These are broad account credentials, not narrowly scoped item-level grants. Assume that anyone who can read the worker's environment, inspect its processes, control its container, or read its host `.env` file can gain access to both vaults. Use dedicated accounts only if they have the necessary collections/items, protect the Docker socket and NAS administrator account, restrict `.env` to the deployment administrator, and rotate credentials after any suspected exposure.
 
 ## Read and write operations
