@@ -9,16 +9,16 @@ from unittest.mock import patch
 _TEST_STATE = tempfile.TemporaryDirectory()
 os.environ["VAULTWARDEN_SYNC_STATE_DIR"] = _TEST_STATE.name
 os.environ.update({
-    "SOURCE_SERVER": "https://vault.bitwarden.com",
-    "SOURCE_ACCOUNT": "cloud@example.test",
-    "SOURCE_CLIENT_ID": "cloud-client",
-    "SOURCE_CLIENT_SECRET": "cloud-secret",
-    "SOURCE_PASSWORD": "cloud-master-password",
-    "DEST_SERVER": "https://vaultwarden.example.test",
-    "DEST_ACCOUNT": "local@example.test",
-    "DEST_CLIENT_ID": "local-client",
-    "DEST_CLIENT_SECRET": "local-secret",
-    "DEST_PASSWORD": "local-master-password",
+    "CLOUD_SERVER": "https://vault.bitwarden.com",
+    "CLOUD_ACCOUNT": "cloud@example.test",
+    "CLOUD_CLIENT_ID": "cloud-client",
+    "CLOUD_CLIENT_SECRET": "cloud-secret",
+    "CLOUD_PASSWORD": "cloud-master-password",
+    "LOCAL_SERVER": "https://vaultwarden.example.test",
+    "LOCAL_ACCOUNT": "local@example.test",
+    "LOCAL_CLIENT_ID": "local-client",
+    "LOCAL_CLIENT_SECRET": "local-secret",
+    "LOCAL_PASSWORD": "local-master-password",
 })
 
 import sync
@@ -64,10 +64,12 @@ def fake_bw_call(args, env, stdin=None, check=True):
         return "opaque-access-token"
     if command == "unlock":
         state["unlock_calls"] += 1
+        state["unlock_received_master_password"] = env.get("BW_PASSWORD") == "cloud-master-password"
         save()
         return "process-only-session-key"
     if command == "sync":
         state["sync_calls"] += 1
+        state["sync_received_master_password"] = "BW_PASSWORD" in env or "CLOUD_PASSWORD" in env or "LOCAL_PASSWORD" in env
         save()
         return ""
     if command == "lock":
@@ -106,6 +108,8 @@ class PersistentProfileTests(unittest.TestCase):
         self.assertEqual(state["unlock_calls"], 2)
         self.assertEqual(state["sync_calls"], 2)
         self.assertEqual(state["lock_calls"], 2)
+        self.assertTrue(state["unlock_received_master_password"])
+        self.assertFalse(state["sync_received_master_password"])
         self.assertNotEqual(first_session, "")
         self.assertNotEqual(second_session, "")
         self.assertEqual(stat.S_IMODE(os.stat(profile).st_mode), 0o700)
