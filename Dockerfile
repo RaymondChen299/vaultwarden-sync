@@ -8,3 +8,6 @@ RUN apk add --no-cache ca-certificates python3 sqlite-libs \
 
 WORKDIR /app
 COPY --chmod=0755 sync.py sync_worker.py /app/
+
+HEALTHCHECK --interval=60s --timeout=10s --start-period=45s --retries=3 CMD ["python3", "/app/sync_worker.py", "--health"]
+CMD ["python3", "/app/sync_worker.py"]
