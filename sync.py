@@ -17,17 +17,22 @@ class Side:
   self.n=n; self.p=p
   self.server=os.environ[p+"_SERVER"].rstrip("/")
   self.account=os.environ[p+"_ACCOUNT"]
+  self.password=os.environ[p+"_PASSWORD"]
   self.e=os.environ.copy()
+  for prefix in ("CLOUD","LOCAL"):
+   for suffix in ("CLIENT_ID","CLIENT_SECRET","PASSWORD","SERVER","ACCOUNT"):
+    self.e.pop(prefix+"_"+suffix,None)
   self.e["BITWARDENCLI_APPDATA_DIR"]=os.path.join(D,"cli-profiles",n)
   pathlib.Path(self.e["BITWARDENCLI_APPDATA_DIR"]).mkdir(parents=True,exist_ok=True)
   os.chmod(self.e["BITWARDENCLI_APPDATA_DIR"],0o700)
   self.e["BW_CLIENTID"]=os.environ[p+"_CLIENT_ID"]
   self.e["BW_CLIENTSECRET"]=os.environ[p+"_CLIENT_SECRET"]
-  self.e["BW_PASSWORD"]=os.environ[p+"_PASSWORD"]
+  self.e.pop("BW_PASSWORD",None)
   self.e.pop("BW_SESSION",None)
   self.s=None
- def cmd(self,*a,stdin=None,session=True,check=True):
+ def cmd(self,*a,stdin=None,session=True,check=True,extra_env=None):
   e=self.e.copy()
+  if extra_env:e.update(extra_env)
   if session and self.s:e["BW_SESSION"]=self.s
   return call(["bw",*a],e,stdin,check)
  def read_status(self,session=False):
@@ -64,7 +69,7 @@ class Side:
   # The profile is persistent; only authenticate again when the CLI reports
   # unauthenticated. Unlock is deliberately per-process and never persisted.
   self.ensure_logged_in()
-  self.s=self.cmd("unlock","--passwordenv","BW_PASSWORD","--raw",session=False)
+  self.s=self.cmd("unlock","--passwordenv","BW_PASSWORD","--raw",session=False,extra_env={"BW_PASSWORD":self.password})
   if not self.s: raise RuntimeError("Unlock failed "+self.n)
   status=self.read_status(session=True)
   if status.get("status")!="unlocked":
@@ -85,7 +90,7 @@ class Side:
     self.cmd("lock",check=False)
    finally:
     self.s=None
-C=Side("cloud","SOURCE"); N=Side("local","DEST")
+C=Side("cloud","CLOUD"); N=Side("local","LOCAL")
 def refresh_folder_names():
  FOLDER_NAMES["cloud"]={f.get("id"):f.get("name","") for f in C.folders()}
  FOLDER_NAMES["local"]={f.get("id"):f.get("name","") for f in N.folders()}
