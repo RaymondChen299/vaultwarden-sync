@@ -101,12 +101,12 @@ class PersistentProfileTests(unittest.TestCase):
     def test_login_device_profile_is_reused_but_unlock_is_per_run(self):
         profile = os.path.join(self.state_dir.name, "cli-profiles", "cloud")
         with patch.object(sync, "call", side_effect=fake_bw_call):
-            first_run = sync.Side("cloud", "SOURCE")
+            first_run = sync.Side("cloud", "CLOUD")
             first_run.login()
             first_session = first_run.s
             first_run.lock()
 
-            second_run = sync.Side("cloud", "SOURCE")
+            second_run = sync.Side("cloud", "CLOUD")
             second_run.login()
             second_session = second_run.s
             second_run.lock()
@@ -129,7 +129,7 @@ class PersistentProfileTests(unittest.TestCase):
     def test_profile_identity_mismatch_fails_closed(self):
         profile = os.path.join(self.state_dir.name, "cli-profiles", "cloud")
         with patch.object(sync, "call", side_effect=fake_bw_call):
-            first_run = sync.Side("cloud", "SOURCE")
+            first_run = sync.Side("cloud", "CLOUD")
             first_run.login()
             first_run.lock()
 
@@ -140,7 +140,7 @@ class PersistentProfileTests(unittest.TestCase):
             with open(state_path, "w", encoding="utf-8") as target:
                 json.dump(state, target)
 
-            next_run = sync.Side("cloud", "SOURCE")
+            next_run = sync.Side("cloud", "CLOUD")
             with self.assertRaisesRegex(RuntimeError, "account identity mismatch"):
                 next_run.login()
 
