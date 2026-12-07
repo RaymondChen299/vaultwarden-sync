@@ -1,6 +1,7 @@
 FROM node:20.19-alpine3.20
 
-RUN apk add --no-cache ca-certificates python3 py3-sqlite3 \
+RUN apk add --no-cache ca-certificates python3 sqlite-libs \
+    && python3 -c "import sqlite3; sqlite3.connect(':memory:').execute('SELECT 1').fetchone()" \
     && npm install --global @bitwarden/cli@2025.9.0 \
     && bw --version \
     && npm cache clean --force
