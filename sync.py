@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import os,sys,json,hmac,hashlib,subprocess,fcntl,pathlib,collections,copy
-D="/app/backups/sync-state"; os.makedirs(D,mode=0o700,exist_ok=True); os.chmod(D,0o700)
+D=os.environ.get("VAULTWARDEN_SYNC_STATE_DIR","/app/backups/sync-state"); os.makedirs(D,mode=0o700,exist_ok=True); os.chmod(D,0o700)
 L=open(D+"/lock","w")
 try: fcntl.flock(L,fcntl.LOCK_EX|fcntl.LOCK_NB)
 except BlockingIOError: print("Sync skipped: active run"); sys.exit(0)
