@@ -64,7 +64,15 @@ For Vaultwarden, the current upstream source (checked 2026-12-07) sets the defau
 - A read-only mount of the local Vaultwarden database directory at `/vaultwarden-data` for change detection.
 - A read-write persistent mount at `/app/backups/sync-state` for the lock, baseline, health status, and HMAC key. Preserve this data across container replacement.
 
-Use the repository's Compose service as the deployment reference. It should depend on Vaultwarden being healthy, preserve the worker health check, and mount only the data directories described above. Do not bind-mount the Python source over `/app`.
+This repository does not include a deployment-specific `compose.yaml`; add the image to your existing Compose project. The Docker image starts `sync_worker.py` by default and includes a health check. The service must:
+
+- Bind-mount the **directory containing** `db.sqlite3` to `/vaultwarden-data:ro`. Do not mount the database read-write.
+- Bind-mount a persistent, read-write host directory to `/app/backups/sync-state`. This one mount contains the lock, HMAC baseline, health state, and both persistent CLI profiles.
+- Provide the Cloud and Local environment variables listed below.
+- Keep the Vaultwarden service reachable at `LOCAL_SERVER` from inside the worker container. A Compose `depends_on: condition: service_healthy` can be used when both services are in the same Compose project and Vaultwarden has a health check.
+- Do not bind-mount the Python source over `/app`.
+
+The first container start with an empty state directory is expected to be unhealthy until the one-time cloud-first bootstrap has been reviewed and applied. The CLI profiles are created in that same persistent state directory and must remain there across image updates.
 
 ## Runtime environment variables
 
