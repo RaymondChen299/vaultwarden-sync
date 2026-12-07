@@ -16,6 +16,35 @@ The `@bitwarden/cli` package is a separate third-party dependency, licensed unde
 
 Original application code and documentation in this repository are licensed under the MIT License; see [LICENSE](LICENSE). This license does not replace or supersede the licenses of dependencies, base-image components, or other third-party software. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
+## Persistent CLI authentication and session lifecycle
+
+The worker maintains two separate Bitwarden CLI application-data profiles under the existing persistent sync-state directory:
+
+```text
+/app/backups/sync-state/cli-profiles/
+├── cloud/
+└── local/
+```
+
+This uses the CLI-supported `BITWARDENCLI_APPDATA_DIR` mechanism for multiple accounts. The profiles persist across worker processes, so their device identifiers and authenticated account states are reused. A fresh installation should generate at most one initial new-device registration per account; subsequent sync runs should reuse those same device identities.
+
+Each reconciliation performs the following sequence for **both** accounts:
+
+1. Read `bw status` using that account's saved profile.
+2. Run `bw login --apikey` only if the CLI reports `unauthenticated`. If the saved profile points to a different server or account, stop instead of silently reusing or overwriting it.
+3. Run `bw unlock --passwordenv BW_PASSWORD` to create a process-local `BW_SESSION`.
+4. Run `bw sync` to pull the newest server-side vault data **before listing items or folders**.
+5. Read/reconcile records through Bitwarden CLI commands. CLI create/edit/delete operations push changes to the corresponding server.
+6. Run `bw lock` and discard the in-memory session key when the process finishes. The worker does not run `bw logout` and does not delete either CLI profile.
+
+The distinction is important: the login/device profile persists, but the decrypted-vault session key does not persist across processes. The master password is therefore still used to unlock each run, and the worker locks the vault again at the end of that run. The profiles contain authentication/device state and must be protected. They live inside the already-required persistent `/app/backups/sync-state` mount, so no additional volume is needed. Do not delete `cli-profiles` during ordinary upgrades.
+
+### Authentication lifetime
+
+API-key authentication uses the OAuth2 `client_credentials` flow. Bitwarden's public CLI documentation does not promise a fixed, indefinite lifetime for a saved CLI API-key login. API access-token expiry is separate from the CLI's local unlock session. The worker keeps the profile and checks its status on each run rather than assuming an unlimited session lifetime. Rotating a personal API key invalidates active sessions, so update the matching deployment secret if it is rotated.
+
+For Vaultwarden, the current upstream source (checked 2026-12-07) sets the default user access-token validity to **2 hours**. Its personal API-key login response does not include a refresh token; the Vaultwarden source notes that the CLI repeats the `client_credentials` login flow when that token expires. This is the server access-token lifetime, not the persistent device-profile lifetime or the CLI's unlocked-vault session. A deployed Vaultwarden release or fork may use a different version or modified defaults.
+
 ## Synchronization behavior
 
 - On worker startup, the worker fingerprints local cipher metadata using a read-only SQLite connection, then performs a startup reconciliation.
