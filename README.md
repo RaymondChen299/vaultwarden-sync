@@ -1,6 +1,6 @@
 # Vaultwarden Sync Worker
 
-A private, self-hosted worker that uses the Bitwarden CLI to synchronize a cloud Bitwarden account and a local Vaultwarden account.
+A self-hosted worker that uses the Bitwarden CLI to synchronize a cloud Bitwarden account and a local Vaultwarden account.
 
 ## Relationship to bitwarden-portal
 
@@ -138,7 +138,7 @@ Do not delete `/app/backups/sync-state` during a routine image update. Losing it
 
 ## Build, publish, and Docker Hub Overview
 
-GitHub Actions builds on pull requests without publishing. A push to `main` or a version tag publishes `qqpp4130/vaultwarden-sync:latest` and a commit-SHA tag, then synchronizes this README to the Docker Hub Overview.
+GitHub Actions builds on pull requests without publishing. A push to `main` or a version tag publishes the `latest`, branch/version, and commit-SHA tags to `${DOCKERHUB_USERNAME}/vaultwarden-sync`, then synchronizes this README to the Docker Hub Overview.
 
 Set `DOCKERHUB_USERNAME` as a GitHub repository variable or secret and `DOCKERHUB_TOKEN` as a repository secret. The Docker Hub personal access token needs permission to push the image and update the repository overview. Application credentials are never used in the build or publish workflow.
 
