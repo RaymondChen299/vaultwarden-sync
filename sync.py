@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os,sys,json,hmac,hashlib,subprocess,fcntl,pathlib,collections,copy,shutil
+import os,sys,json,hmac,hashlib,subprocess,fcntl,pathlib,collections,copy
 D="/app/backups/sync-state"; os.makedirs(D,mode=0o700,exist_ok=True); os.chmod(D,0o700)
 L=open(D+"/lock","w")
 try: fcntl.flock(L,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -14,16 +14,63 @@ def call(args,env,stdin=None,check=True):
  return p.stdout.strip()
 class Side:
  def __init__(self,n,p):
-  self.n=n; self.p=p; self.e=os.environ.copy(); self.e["BITWARDENCLI_APPDATA_DIR"]="/tmp/bw-profile-"+n+"-"+str(os.getpid()); pathlib.Path(self.e["BITWARDENCLI_APPDATA_DIR"]).mkdir(parents=True,exist_ok=True)
-  self.e["BW_CLIENTID"]=os.environ[p+"_CLIENT_ID"]; self.e["BW_CLIENTSECRET"]=os.environ[p+"_CLIENT_SECRET"]; self.e["BW_PASSWORD"]=os.environ[p+"_PASSWORD"]; self.e.pop("BW_SESSION",None); self.s=None
+  self.n=n; self.p=p
+  self.server=os.environ[p+"_SERVER"].rstrip("/")
+  self.account=os.environ[p+"_ACCOUNT"]
+  self.e=os.environ.copy()
+  self.e["BITWARDENCLI_APPDATA_DIR"]=os.path.join(D,"cli-profiles",n)
+  pathlib.Path(self.e["BITWARDENCLI_APPDATA_DIR"]).mkdir(parents=True,exist_ok=True)
+  os.chmod(self.e["BITWARDENCLI_APPDATA_DIR"],0o700)
+  self.e["BW_CLIENTID"]=os.environ[p+"_CLIENT_ID"]
+  self.e["BW_CLIENTSECRET"]=os.environ[p+"_CLIENT_SECRET"]
+  self.e["BW_PASSWORD"]=os.environ[p+"_PASSWORD"]
+  self.e.pop("BW_SESSION",None)
+  self.s=None
  def cmd(self,*a,stdin=None,session=True,check=True):
   e=self.e.copy()
   if session and self.s:e["BW_SESSION"]=self.s
   return call(["bw",*a],e,stdin,check)
+ def read_status(self,session=False):
+  try:
+   value=json.loads(self.cmd("status",session=session))
+  except (TypeError,ValueError) as exc:
+   raise RuntimeError("Could not parse Bitwarden CLI status for "+self.n) from exc
+  if not isinstance(value,dict):
+   raise RuntimeError("Unexpected Bitwarden CLI status response for "+self.n)
+  return value
+ def verify_profile(self,status):
+  actual_server=str(status.get("serverUrl") or "").rstrip("/").casefold()
+  expected_server=self.server.casefold()
+  if actual_server != expected_server:
+   raise RuntimeError("Refusing to use persistent "+self.n+" CLI profile: server URL mismatch")
+  actual_account=str(status.get("userEmail") or "").strip().casefold()
+  expected_account=self.account.strip().casefold()
+  if not actual_account or actual_account != expected_account:
+   raise RuntimeError("Refusing to use persistent "+self.n+" CLI profile: account identity mismatch")
+ def ensure_logged_in(self):
+  status=self.read_status(session=False)
+  state=status.get("status")
+  if state=="unauthenticated":
+   configured_server=str(status.get("serverUrl") or "").rstrip("/").casefold()
+   if configured_server != self.server.casefold():
+    self.cmd("config","server",self.server,session=False)
+   self.cmd("login",self.account,"--apikey","--raw",session=False)
+   status=self.read_status(session=False)
+   state=status.get("status")
+  if state not in ("locked","unlocked"):
+   raise RuntimeError("Unexpected Bitwarden CLI authentication state for "+self.n+": "+str(state))
+  self.verify_profile(status)
  def login(self):
-  self.cmd("config","server",os.environ[self.p+"_SERVER"],session=False); self.cmd("login",os.environ[self.p+"_ACCOUNT"],"--apikey","--raw",session=False)
+  # The profile is persistent; only authenticate again when the CLI reports
+  # unauthenticated. Unlock is deliberately per-process and never persisted.
+  self.ensure_logged_in()
   self.s=self.cmd("unlock","--passwordenv","BW_PASSWORD","--raw",session=False)
   if not self.s: raise RuntimeError("Unlock failed "+self.n)
+  status=self.read_status(session=True)
+  if status.get("status")!="unlocked":
+   raise RuntimeError("Bitwarden CLI did not enter the unlocked state for "+self.n)
+  self.verify_profile(status)
+  # Always pull remote changes before reading ciphers or folders.
   self.cmd("sync")
  def items(self,t=False): return json.loads(self.cmd("list","items",*(["--trash"] if t else [])))
  def folders(self): return json.loads(self.cmd("list","folders"))
@@ -32,9 +79,12 @@ class Side:
  def edit(self,i,x): self.cmd("edit","item",i,stdin=self.enc(x))
  def delete(self,i): self.cmd("delete","item",i)
  def restore(self,i): self.cmd("restore","item",i)
- def logout(self):
-  if self.s:self.cmd("lock",check=False)
-  self.cmd("logout",session=False,check=False)
+ def lock(self):
+  if self.s:
+   try:
+    self.cmd("lock",check=False)
+   finally:
+    self.s=None
 C=Side("cloud","SOURCE"); N=Side("local","DEST")
 def refresh_folder_names():
  FOLDER_NAMES["cloud"]={f.get("id"):f.get("name","") for f in C.folders()}
@@ -169,5 +219,5 @@ def main():
   else:regular(st,ca,ct,na,nt,dry)
  except Exception as e:out("Sync failed safely: "+str(e));sys.exit(1)
  finally:
-  shutil.rmtree(C.e["BITWARDENCLI_APPDATA_DIR"],ignore_errors=True);shutil.rmtree(N.e["BITWARDENCLI_APPDATA_DIR"],ignore_errors=True)
+  C.lock();N.lock()
 if __name__=="__main__":main()
