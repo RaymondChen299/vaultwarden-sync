@@ -18,6 +18,6 @@ The pinned package metadata identifies its license as `SEE LICENSE IN LICENSE.tx
 - Base image: `node:20.19-alpine3.20` from the official Node Docker image project: https://github.com/nodejs/docker-node
 - Node.js project: https://github.com/nodejs/node
 - Alpine Linux: https://www.alpinelinux.org/
-- Python 3 and SQLite support are installed from Alpine packages `python3` and `py3-sqlite3`.
+- Python 3 and the SQLite shared library are installed from Alpine packages `python3` and `sqlite-libs`; the Python runtime provides the `sqlite3` module.
 
 The base image and Alpine packages may contain additional transitive components under their own licenses. Consult the package manifests and license files shipped with the exact image version when redistributing the resulting container image.
