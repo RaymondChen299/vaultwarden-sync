@@ -1,8 +1,20 @@
 # Vaultwarden Sync Worker
 
-A private, self-hosted worker that uses the Bitwarden CLI to synchronize a cloud Bitwarden account and a local Vaultwarden account. It includes a local change watcher, periodic reconciliation, conflict tracking, folder mapping, and synchronization of the Trash.
+A private, self-hosted worker that uses the Bitwarden CLI to synchronize a cloud Bitwarden account and a local Vaultwarden account.
 
-This image contains application code only. It does not include a database, backup, account credential, or personal deployment configuration.
+## Relationship to bitwarden-portal
+
+This project was developed after evaluating [Reaper0x1/bitwarden-portal](https://github.com/Reaper0x1/bitwarden-portal). That project informed the choice of the Bitwarden CLI as the supported interface for authenticating to Bitwarden-compatible servers and exchanging vault data, and provided a useful reference for the two-account cloud-to-self-hosted deployment scenario.
+
+**This repository does not copy or adapt the bitwarden-portal shell script.** Its synchronization engine is a separate implementation in Python. It uses the CLI's list/create/edit/restore/delete operations to reconcile records between accounts, tracks changes with keyed fingerprints, and watches local Vaultwarden cipher metadata. It does not reproduce bitwarden-portal's encrypted JSON export, destination purge, and bulk import workflow.
+
+The Dockerfile currently uses the upstream `reaper0x1/bitwarden-portal` image as its base image (pinned by digest), then installs a pinned Bitwarden CLI version and copies this project's own Python worker. This is a build/runtime dependency, not an incorporation of the upstream repository's shell source. The upstream repository does not expose a LICENSE file on its default branch as inspected on 2026-12-07; this project does not assume or claim a license to copy its source code.
+
+For transparency, users should review the upstream project's license and image terms independently before redistributing or modifying components from that image. The application code in this repository is licensed separately under the license in [LICENSE](LICENSE).
+
+## License
+
+The original project code in this repository is licensed under the MIT License. See [LICENSE](LICENSE). Third-party components and base images remain subject to their respective licenses and notices.
 
 ## Synchronization behavior
 
@@ -35,10 +47,10 @@ Copy `.env.example` to the deployment's `.env` file, fill it in, and restrict it
 | `CLOUD_SERVER` | Yes | Bitwarden server URL for the source account, such as the official cloud endpoint. This determines which server receives the cloud credentials. |
 | `CLOUD_ACCOUNT` | Yes | Account email/username used by the CLI to log in to the source/cloud account. |
 | `LOCAL_CLIENT_ID` | Yes, secret | Bitwarden CLI API client ID for the destination/local Vaultwarden account. |
-| `LOCAL_CLIENT_SECRET` | Yes, secret | API client secret for the destination/local account. |
-| `LOCAL_PASSWORD` | Yes, secret | Master password used to unlock the destination/local account. Treat as full vault access. |
+| `LOCAL_CLIENT_SECRET` | Yes, secret | Bitwarden CLI API client secret for the destination/local account. |
+| `LOCAL_PASSWORD` | Yes, secret | Master password used by the CLI to unlock the destination/local account. Treat as full vault access. |
 | `LOCAL_SERVER` | Yes | URL of the local Vaultwarden server. Use the address reachable from the container, not necessarily the browser-facing URL. |
-| `LOCAL_ACCOUNT` | Yes | Account email/username used by the CLI to log in to the local Vaultwarden account. |
+| `LOCAL_ACCOUNT` | Yes | Account email/username used by the CLI to log in to the destination/local account. |
 
 Keep real credentials out of `.env.example`, Git, Docker build arguments, image labels, logs, and shell command lines. Rotate both accounts' API credentials and passwords if they are exposed.
 
